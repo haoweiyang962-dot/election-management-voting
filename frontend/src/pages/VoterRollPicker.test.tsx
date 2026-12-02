@@ -92,10 +92,32 @@ describe('voter roll account picker', () => {
     mount()
     const picker = await screen.findByLabelText('Choose an account')
     fireEvent.change(picker, { target: { value: '9007199254740993' } })
+    expect(picker).toHaveValue('9007199254740993')
     expect(screen.getByLabelText('Voter ID')).toHaveValue('9007199254740993')
     fireEvent.click(screen.getByRole('button', { name: 'Add voter' }))
     await waitFor(() => expect(add).toHaveBeenCalledWith(election.id, '9007199254740993'))
     expect(add).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps manual input usable for IDs outside the directory', async () => {
+    setup()
+    mount()
+    const picker = await screen.findByLabelText('Choose an account')
+    const input = screen.getByLabelText('Voter ID')
+    fireEvent.change(picker, { target: { value: voter.user_id } })
+    fireEvent.change(input, { target: { value: '764' } })
+    expect(picker).toHaveValue('')
+    expect(input).toHaveValue('764')
+  })
+
+  it('keeps the current account directory when the roll is refreshed', async () => {
+    const { read, accounts } = setup()
+    mount()
+    await screen.findByLabelText('Choose an account')
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh roll' }))
+    await screen.findByLabelText('Choose an account')
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(accounts).toHaveBeenCalledTimes(1)
   })
 
   it('keeps the ID field as the only entry point when no account is available', async () => {

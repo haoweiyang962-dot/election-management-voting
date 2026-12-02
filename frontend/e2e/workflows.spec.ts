@@ -74,6 +74,17 @@ for (const width of [1280, 768, 390, 320]) {
     await page.route(`**/api/v1/elections/${election.id}`, (route) =>
       route.fulfill({ json: { data: currentElection } }),
     )
+    await page.route('**/api/v1/users/eligible-voters?**', (route) =>
+      route.fulfill({
+        json: {
+          data: [
+            { user_id: voters[0].user_id, display_name: voters[0].display_name },
+            { user_id: '9007199254740998', display_name: 'Casey Park' },
+          ],
+          meta: { page: 1, page_size: 100, total: 2 },
+        },
+      }),
+    )
     await page.route(`**/api/v1/elections/${election.id}/voters**`, (route) => {
       const request = route.request()
       if (request.method() === 'POST') {
@@ -113,9 +124,14 @@ for (const width of [1280, 768, 390, 320]) {
     }
     await page.goto(`/elections/${election.id}/voters`)
     await expect(page.getByText('18446744073709551615', { exact: true })).toBeVisible()
+    const accountPicker = page.getByRole('combobox', { name: 'Choose an account' })
+    await accountPicker.press('ArrowDown')
+    await expect(accountPicker).toHaveValue(voters[0].user_id)
+    await accountPicker.press('ArrowDown')
+    await expect(accountPicker).toHaveValue('9007199254740998')
+    await expect(page.getByLabel('Voter ID', { exact: true })).toHaveValue('9007199254740998')
     await noOverflow()
     await page.screenshot({ path: testInfo.outputPath(`roster-${width}.png`), fullPage: true })
-    await page.getByLabel('Voter ID', { exact: true }).fill('9007199254740998')
     await page.getByRole('button', { name: 'Add voter', exact: true }).click()
     await expect(page.getByRole('rowheader', { name: 'Casey Park' })).toBeVisible()
     expect(additions).toBe(1)

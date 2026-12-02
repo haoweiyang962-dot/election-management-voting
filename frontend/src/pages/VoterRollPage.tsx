@@ -18,18 +18,24 @@ export default function VoterRollPage() {
 function VoterRollContent({ id }: { id: string }) {
   const roll = useVoterRoll(id)
   const directory = useEligibleVoters()
-  const { load: loadDirectory } = directory
+  const { load: loadDirectory, loading: directoryLoading, loaded: directoryLoaded } = directory
+  const directoryError = directory.error
   const [userId, setUserId] = useState('')
   const [fieldError, setFieldError] = useState('')
   const [removing, setRemoving] = useState<Voter | null>(null)
   const confirmationTrigger = useRef<HTMLButtonElement | null>(null)
   const editable = roll.election?.status === 'DRAFT'
   const disabled = roll.pending || roll.blocked || removing !== null
+  const selectedAccount = directory.voters.some((account) => account.user_id === userId)
+    ? userId
+    : ''
 
   useEffect(() => {
-    // A read-only roll cannot change, so only a draft asks for the account directory.
-    if (editable) void loadDirectory(1)
-  }, [editable, loadDirectory])
+    // The directory is independent of the paginated roster and its refreshes.
+    if (editable && !directoryLoading && !directoryLoaded && !directoryError) {
+      void loadDirectory(1)
+    }
+  }, [editable, directoryLoading, directoryLoaded, directoryError, loadDirectory])
 
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -88,15 +94,14 @@ function VoterRollContent({ id }: { id: string }) {
                   Use an existing active voter account. Each voter has one vote.
                 </p>
               </div>
-              {directory.loaded && directory.voters.length > 0 && (
+              {directoryLoaded && directory.voters.length > 0 && (
                 <label className="field">
                   <span>Choose an account</span>
                   <select
                     name="voter_account"
-                    value=""
+                    value={selectedAccount}
                     disabled={disabled}
                     onChange={(event) => {
-                      if (!event.target.value) return
                       setUserId(event.target.value)
                       setFieldError('')
                     }}

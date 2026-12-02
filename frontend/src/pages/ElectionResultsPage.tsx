@@ -29,17 +29,11 @@ function ElectionResultsContent({ id, role }: { id: string; role: Role }) {
   const printTrigger = useRef<HTMLButtonElement | null>(null)
   const { election, result } = results
   const published = Boolean(result?.results_published_at)
-  // The confirmation restores focus to its trigger, but publishing removes that
-  // trigger from the page, so focus would fall back to the document body and a
-  // keyboard user would lose their place. Hand focus to the action that replaced
-  // it instead. Only an explicit publish sets the intent: a page that simply
-  // loads an already published result must not move focus on its own.
-  const focusPrintAfterPublish = useRef(false)
+  // The hook sets its notice only after this page receives a successful publish response.
+  const publishedHere = published && Boolean(results.notice)
   useEffect(() => {
-    if (!focusPrintAfterPublish.current || !published) return
-    focusPrintAfterPublish.current = false
-    printTrigger.current?.focus()
-  }, [published])
+    if (publishedHere) printTrigger.current?.focus()
+  }, [publishedHere])
   // Only the server-provided winner ID can declare an elected candidate.
   const winner = result?.candidates.find((item) => item.candidate_id === result.winner_candidate_id)
   const leadingVotes =
@@ -210,7 +204,6 @@ function ElectionResultsContent({ id, role }: { id: string; role: Role }) {
                     returnFocus={confirmationTrigger}
                     onCancel={() => setConfirming(false)}
                     onConfirm={() => {
-                      focusPrintAfterPublish.current = true
                       void results.publish().then(() => setConfirming(false))
                     }}
                   />

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router'
 import { api } from '../api'
+import { ApiError } from '../api/client'
 import type { Election, Result } from '../api/types'
 import { AppRoutes } from '../routes/AppRoutes'
 import { AuthContext } from '../store/auth-context'
@@ -92,5 +93,25 @@ describe('results publication focus', () => {
     const print = await screen.findByRole('button', { name: 'Print results' })
     expect(print).not.toHaveFocus()
     expect(document.activeElement).toBe(document.body)
+  })
+
+  it('does not focus print when a refresh discovers publication after a failed write', async () => {
+    vi.spyOn(api, 'election')
+      .mockResolvedValueOnce({ data: election })
+      .mockResolvedValue({ data: { ...election, results_published_at: publishedAt } })
+    vi.spyOn(api, 'results')
+      .mockResolvedValueOnce({ data: count })
+      .mockResolvedValue({ data: { ...count, results_published_at: publishedAt } })
+    vi.spyOn(api, 'publishResults').mockRejectedValue(new ApiError('INTERNAL_ERROR', 500))
+
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish results' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm publication' }))
+    await screen.findByRole('alert')
+    const refresh = screen.getByRole('button', { name: 'Refresh results' })
+    await waitFor(() => expect(refresh).toBeEnabled())
+    fireEvent.click(refresh)
+
+    expect(await screen.findByRole('button', { name: 'Print results' })).not.toHaveFocus()
   })
 })

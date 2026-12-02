@@ -12,20 +12,19 @@ export default function LoginPage() {
   const [password, setPassword] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const from = (location.state as { from?: string } | null)?.from || '/'
-  // A rejected attempt leaves the provider error in place until the next
-  // sign-in. Keep it on screen while the user edits, but drop it as soon as a
-  // field changes so a stale message cannot contradict the credentials being
-  // retyped. A new failure replaces the object and shows again.
-  const [hiddenError, setHiddenError] = useState<unknown>(null)
-  const visibleError = error && error !== hiddenError ? error : null
+  // An edit can precede the response. Keep any failure for that submission
+  // hidden until the user submits the updated credentials.
+  const [credentialsEdited, setCredentialsEdited] = useState(false)
+  const visibleError = credentialsEdited ? null : error
 
   function edit(next: string, apply: (value: string) => void) {
     apply(next)
-    if (error) setHiddenError(error)
+    setCredentialsEdited(true)
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    setCredentialsEdited(false)
     setSubmitting(true)
     try {
       await signIn(username, password)
