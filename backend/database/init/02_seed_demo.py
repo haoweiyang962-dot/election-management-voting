@@ -1,12 +1,12 @@
 """Seed deterministic demo accounts and elections for the identity/roster/results workflow.
 
-Run only against a disposable development database, after the schema exists:
+Run against an empty, disposable development database, after creating the schema:
 
-    uv run python database/init/02_seed_demo.py
+    uv run python database/init/02_seed_demo.py --database election_demo
 
-The script is idempotent. Elections whose title starts with ``[DEMO]`` are removed
-and rebuilt on every run; demo accounts are kept and their password hash is
-refreshed. It refuses to run when ``APP_ENV=production``.
+The database name must match DB_NAME, end in _demo, and be configured with
+APP_ENV=development or APP_ENV=test. After a successful run, later runs leave
+the existing contents intact.
 
 The six seeded elections map one-to-one onto the manual acceptance steps in
 ``frontend/HANDOFF_C_CN.md`` section 7.4, so every state the roster page and the
@@ -15,7 +15,7 @@ results page can show has real data behind it.
 
 from __future__ import annotations
 
-import os
+import argparse
 import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -24,11 +24,14 @@ from pathlib import Path
 # Preserve direct execution: python database/init/02_seed_demo.py.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from sqlalchemy import create_engine, delete, select  # noqa: E402
-from sqlalchemy.orm import Session, sessionmaker  # noqa: E402
+from sqlalchemy import select  # noqa: E402
+from sqlalchemy.orm import Session  # noqa: E402
 
+from app.core.config import Settings  # noqa: E402
 from app.core.security import hash_password  # noqa: E402
+from app.db.session import create_database_engine, create_session_factory  # noqa: E402
 from app.models.entities import (  # noqa: E402
+    AuditLog,
     Ballot,
     BallotChoice,
     Election,
@@ -39,10 +42,12 @@ from app.models.entities import (  # noqa: E402
 )
 
 TITLE_PREFIX = "[DEMO]"
-ADMIN_USERNAME = "admin"
+SEED_ACTION = "DEMO_SEED_INITIALIZED"
+SEED_RESOURCE_TYPE = "DEMO_DATA"
+ADMIN_USERNAME = "demo_admin"
+VOTER_USERNAME_PREFIX = "demo_voter"
 ADMIN_PASSWORD = "Admin1234"
 VOTER_PASSWORD = "Voter1234"
-VOTER_COUNT = 25
 
 VOTER_NAMES = (
     "Alex Morgan",
@@ -187,73 +192,26 @@ def utc_now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None, microsecond=0)
 
 
-def clear_demo_elections(session: Session) -> int:
-    """Remove previous demo elections in foreign-key order and return the count."""
-    election_ids = list(
-        session.scalars(select(Election.id).where(Election.title.like(f"{TITLE_PREFIX}%"))).all()
-    )
-    if not election_ids:
-        return 0
-    session.execute(delete(BallotChoice).where(BallotChoice.election_id.in_(election_ids)))
-    session.execute(delete(Ballot).where(Ballot.election_id.in_(election_ids)))
-    session.execute(
-        delete(VoteParticipation).where(VoteParticipation.election_id.in_(election_ids))
-    )
-    session.execute(delete(ElectionVoter).where(ElectionVoter.election_id.in_(election_ids)))
-    session.execute(
-        delete(ElectionCandidate).where(ElectionCandidate.election_id.in_(election_ids))
-    )
-    session.execute(delete(Election).where(Election.id.in_(election_ids)))
-    return len(election_ids)
-
-
-def ensure_user(
-    session: Session,
-    username: str,
-    display_name: str,
-    role: str,
-    password_hash: str,
-) -> User:
-    """Insert the demo account once, then keep its hash and role current."""
-    existing = session.scalar(select(User).where(User.username == username))
-    if existing is not None:
-        existing.display_name = display_name
-        existing.role = role
-        existing.status = "ACTIVE"
-        existing.password_hash = password_hash
-        return existing
-    user = User(
-        username=username,
-        display_name=display_name,
-        role=role,
-        status="ACTIVE",
-        password_hash=password_hash,
-    )
-    session.add(user)
-    session.flush()
-    return user
-
-
 def seed_users(session: Session) -> tuple[User, list[User]]:
     """Create the administrator and the voter pool with ADR-009 valid passwords."""
-    admin = ensure_user(
-        session,
-        ADMIN_USERNAME,
-        "Election Administrator",
-        "ADMIN",
-        hash_password(ADMIN_PASSWORD),
+    admin = User(
+        username=ADMIN_USERNAME,
+        display_name="Election Administrator",
+        role="ADMIN",
+        password_hash=hash_password(ADMIN_PASSWORD),
     )
     voter_hash = hash_password(VOTER_PASSWORD)
     voters = [
-        ensure_user(
-            session,
-            f"voter{index:02d}",
-            VOTER_NAMES[index - 1],
-            "USER",
-            voter_hash,
+        User(
+            username=f"{VOTER_USERNAME_PREFIX}{index:02d}",
+            display_name=display_name,
+            role="USER",
+            password_hash=voter_hash,
         )
-        for index in range(1, VOTER_COUNT + 1)
+        for index, display_name in enumerate(VOTER_NAMES, start=1)
     ]
+    session.add_all([admin, *voters])
+    session.flush()
     return admin, voters
 
 
@@ -338,9 +296,21 @@ def seed_scenario(
 
 
 def seed(session: Session) -> list[tuple[str, int, int, int, Scenario]]:
-    """Rebuild every demo election and return the rows needed for the report."""
+    """Initialize an empty database once, with an audit record in the same transaction."""
+    # The locking read serializes the emptiness check with inserts on MySQL.
+    existing_user = session.scalar(select(User.id).order_by(User.id).limit(1).with_for_update())
+    initialized = session.scalar(
+        select(AuditLog.id)
+        .where(AuditLog.action == SEED_ACTION, AuditLog.resource_type == SEED_RESOURCE_TYPE)
+        .limit(1)
+    )
+    if initialized is not None:
+        return []
+    # Every election has a creator. Also reject audit data that can outlive its users.
+    if existing_user is not None or session.scalar(select(AuditLog.id).limit(1)) is not None:
+        raise RuntimeError("Demo seeding requires an empty database. Existing data was preserved.")
+
     now = utc_now()
-    clear_demo_elections(session)
     admin, voters = seed_users(session)
     seeded = []
     for scenario in SCENARIOS:
@@ -348,14 +318,27 @@ def seed(session: Session) -> list[tuple[str, int, int, int, Scenario]]:
             session, scenario, admin, voters, now
         )
         seeded.append((title, election_id, candidate_total, ballot_total, scenario))
+    session.add(
+        AuditLog(
+            actor_user_id=admin.id,
+            action=SEED_ACTION,
+            resource_type=SEED_RESOURCE_TYPE,
+        )
+    )
     return seeded
 
 
 def report(seeded: list[tuple[str, int, int, int, Scenario]]) -> None:
+    if not seeded:
+        print("Demo data was already initialized. Existing data was preserved.")
+        return
+
     print("")
-    print("Demo accounts (password is shown once here; never log it elsewhere):")
-    print(f"  ADMIN  {ADMIN_USERNAME} / {ADMIN_PASSWORD}")
-    print(f"  USER   voter01..voter{VOTER_COUNT:02d} / {VOTER_PASSWORD}")
+    print("Demo accounts (sign-in details are in frontend/HANDOFF_C_CN.md):")
+    print(f"  ADMIN  {ADMIN_USERNAME}")
+    print(
+        f"  USER   {VOTER_USERNAME_PREFIX}01 through {VOTER_USERNAME_PREFIX}{len(VOTER_NAMES):02d}"
+    )
     print("")
     print("Seeded elections:")
     for title, election_id, candidates, ballots, scenario in seeded:
@@ -370,24 +353,23 @@ def report(seeded: list[tuple[str, int, int, int, Scenario]]) -> None:
     print("/elections/<id>/results for each id above.")
 
 
-def main() -> None:
-    from env_config import load_settings
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--database", required=True, help="Confirm the disposable DB_NAME.")
+    database = parser.parse_args(argv).database
+    settings = Settings()
+    if "app_env" not in settings.model_fields_set or settings.app_env not in {
+        "development",
+        "test",
+    }:
+        parser.error("Explicitly set APP_ENV to development or test before seeding demo data.")
+    if database != settings.db_name or not database.endswith("_demo"):
+        parser.error("--database must match DB_NAME and end in _demo.")
 
-    settings = load_settings()
-    app_env = os.getenv("APP_ENV", "development").strip().lower()
-    if app_env == "production":
-        raise SystemExit("Refusing to seed demo data while APP_ENV=production.")
-
-    engine = create_engine(settings.database_url(), pool_pre_ping=True)
-    sessions = sessionmaker(bind=engine, expire_on_commit=False)
+    engine = create_database_engine(settings)
     try:
-        with sessions() as session:
-            try:
-                seeded = seed(session)
-                session.commit()
-            except Exception:
-                session.rollback()
-                raise
+        with create_session_factory(engine).begin() as session:
+            seeded = seed(session)
     finally:
         engine.dispose()
 

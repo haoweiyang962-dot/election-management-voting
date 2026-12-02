@@ -84,6 +84,19 @@ characters, at most 72 UTF-8 bytes, at least one letter and one digit. Passwords
 are never trimmed. Login verifies existing hashes without reapplying a new-user
 complexity policy; over-72-byte input is rejected as invalid credentials.
 
+For the optional demo fixtures, prepare a separate empty MySQL database such as
+`election_demo` with those same bootstrap commands. Set `DB_NAME` to that database
+and explicitly set `APP_ENV=development` or `APP_ENV=test`. Then run:
+
+```powershell
+uv run python database/init/02_seed_demo.py --database election_demo
+```
+
+The confirmed name must match `DB_NAME` and end in `_demo`. The script uses the
+application's database credentials and initializes the fixture set once. Repeating
+the command preserves all existing data. See the [Part C handoff](../frontend/HANDOFF_C_CN.md#73-账号和演示数据从哪来)
+for the demo sign-in details and verification paths.
+
 ```powershell
 uv run uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000 --no-access-log
 ```

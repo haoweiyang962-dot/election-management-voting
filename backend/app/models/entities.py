@@ -37,7 +37,7 @@ class User(Base):
     )
 
     id: Mapped[int] = mapped_column(
-        BIGINT(unsigned=True),
+        BIGINT(unsigned=True).with_variant(Integer, "sqlite"),
         primary_key=True,
         autoincrement=True,
     )
@@ -446,7 +446,7 @@ class AuditLog(Base):
     )
 
     id: Mapped[int] = mapped_column(
-        BIGINT(unsigned=True),
+        BIGINT(unsigned=True).with_variant(Integer, "sqlite"),
         primary_key=True,
         autoincrement=True,
     )
