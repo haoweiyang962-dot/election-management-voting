@@ -12,6 +12,17 @@ export default function LoginPage() {
   const [password, setPassword] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const from = (location.state as { from?: string } | null)?.from || '/'
+  // A rejected attempt leaves the provider error in place until the next
+  // sign-in. Keep it on screen while the user edits, but drop it as soon as a
+  // field changes so a stale message cannot contradict the credentials being
+  // retyped. A new failure replaces the object and shows again.
+  const [hiddenError, setHiddenError] = useState<unknown>(null)
+  const visibleError = error && error !== hiddenError ? error : null
+
+  function edit(next: string, apply: (value: string) => void) {
+    apply(next)
+    if (error) setHiddenError(error)
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -63,7 +74,9 @@ export default function LoginPage() {
               name="username"
               autoComplete="username"
               value={username}
-              onChange={(e) => setUsername(e.target.value)}
+              aria-invalid={visibleError ? true : undefined}
+              aria-describedby={visibleError ? 'login-error' : undefined}
+              onChange={(e) => edit(e.target.value, setUsername)}
             />
           </label>
           <label className="lfield">
@@ -73,13 +86,15 @@ export default function LoginPage() {
               type="password"
               autoComplete="current-password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              aria-invalid={visibleError ? true : undefined}
+              aria-describedby={visibleError ? 'login-error' : undefined}
+              onChange={(e) => edit(e.target.value, setPassword)}
             />
           </label>
           <div className="lerr-slot">
-            {error ? (
-              <p className="lerr" role="alert">
-                {errorMessage(error)}
+            {visibleError ? (
+              <p className="lerr" id="login-error" role="alert">
+                {errorMessage(visibleError)}
               </p>
             ) : null}
           </div>
