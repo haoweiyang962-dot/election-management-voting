@@ -15,7 +15,7 @@ from app.core.config import Settings
 from app.core.security import verify_password
 from app.models import Base
 
-INIT_DIR = Path(__file__).resolve().parents[1] / "database" / "init"
+INIT_DIR = Path(__file__).resolve().parents[2] / "database" / "init"
 
 with patch.object(sys, "path", [str(INIT_DIR), *sys.path]):
     demo = importlib.import_module("02_seed_demo")

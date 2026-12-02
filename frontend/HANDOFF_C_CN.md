@@ -343,7 +343,7 @@ uv run python database/init/02_seed_demo.py --database election_demo
 
 C 直接相关的 82 个用例分布：名册 22、结果与发布 25、账号下拉 5、登录 7、登录失败提示 4、发布后焦点 2、鉴权闸门 5、会话 12。另有 `api/client.test.ts` 10 项覆盖 Token 注入与 401 会话过期。
 
-后续评审补充了 `backend/tests/test_demo_seed.py`，通过真实 CLI 入口和开启外键检查的 SQLite 验证目标库保护、存量数据保护、26 个账号、六场选举、匿名性、参与记录、计票及重复运行保留现状。
+后续评审补充了 `backend/tests/integration/test_demo_seed.py`，通过真实 CLI 入口和开启外键检查的 SQLite 验证目标库保护、存量数据保护、26 个账号、六场选举、匿名性、参与记录、计票及重复运行保留现状。
 
 浏览器用例依赖拦截响应。7.4 可用于前端与真实后端联调。
 
