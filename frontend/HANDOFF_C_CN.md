@@ -168,9 +168,9 @@ ADMIN 且未发布 → 「Publish results」→ 确认框 → api.publishResults
 
 ### 4.6 后端种子数据
 
-| 文件                                    | 行数 | 作用                                                                                   |
-| --------------------------------------- | ---: | -------------------------------------------------------------------------------------- |
-| `backend/database/init/02_seed_demo.py` |  398 | 建 26 个账号和 6 场覆盖全部状态的演示选举，可重复执行，`APP_ENV=production` 时拒绝运行 |
+| 文件                                    | 行数 | 作用                                                        |
+| --------------------------------------- | ---: | ----------------------------------------------------------- |
+| `backend/database/init/02_seed_demo.py` |    — | 在空演示库初始化 26 个账号和 6 场选举，重复运行保留当前数据 |
 
 ---
 
@@ -243,7 +243,7 @@ Hook 用 `key = ${id}/${page}/${revision}` 作为快照标识，只有快照的 
 ### 6.8 无障碍与打印
 
 - 二次确认把焦点移到标题，取消后焦点还给触发按钮。
-- 发布成功会移除那个触发按钮，焦点改交给接替它的 `Print results`，不会掉回 `document.body`；直接打开已发布的结果页不会主动抢焦点。
+- 本页的发布请求成功后，焦点交给接替原按钮的 `Print results`。直接打开或刷新读到已发布的结果时，页面不主动移动焦点。
 - 登录失败时两个输入框都标 `aria-invalid` 并通过 `aria-describedby` 指向错误文案，读屏软件在聚焦字段时能听到原因。
 - 状态/错误用 `role="status"` / `role="alert"` 播报，错误区域预留高度避免布局跳动。
 - 表格带 `caption`，数字列用 `num` 等宽数字对齐。
@@ -251,7 +251,7 @@ Hook 用 `key = ${id}/${page}/${revision}` 作为快照标识，只有快照的 
 
 ### 6.9 登录失败提示的生命周期
 
-`AuthContext` 的 `error` 只在下次 `signIn` 时重置，所以用户开始改密码时「Incorrect username or password」会一直挂在屏幕上，和正在重输的凭据自相矛盾。页面用 `hiddenError` 记住「哪一次失败已被用户开始纠正」，任一字段变化即隐藏；新一次失败是新的错误对象，因此会重新出现。这层处理只在页面内，不改共享的 `AuthContext` 状态。
+`AuthContext` 保存登录错误。任一字段变化后，页面隐藏上次提交的错误，这也覆盖请求仍在等待响应时的编辑。再次提交后，当前尝试的失败会正常显示。
 
 ---
 
@@ -288,19 +288,19 @@ npm run test:e2e
 
 **后端启动时不会创建任何默认账号。** 账号必须由获授权的 seed 流程准备，密码规则：≥8 字符、≤72 个 UTF-8 字节、至少一个字母和一个数字，不修剪空格。
 
-本仓库新增了 `backend/database/init/02_seed_demo.py`，把账号和数据一次铺好：
+先按照 [后端快速开始](../backend/README.md#quick-start) 初始化一个空的 MySQL 演示库。将 `DB_NAME` 指向该库，并显式设置 `APP_ENV=development` 或 `APP_ENV=test`。确认参数必须与 `DB_NAME` 一致，并以 `_demo` 结尾。
 
 ```powershell
 cd backend
-uv run python database/init/02_seed_demo.py
+uv run python database/init/02_seed_demo.py --database election_demo
 ```
 
 它会建 **26 个账号**和 **6 场选举**，并打印每场选举的 ID 与预期表现：
 
-| 账号                | 密码        | 用途                               |
-| ------------------- | ----------- | ---------------------------------- |
-| `admin`             | `Admin1234` | ADMIN，验证名册增删、结果发布      |
-| `voter01`–`voter25` | `Voter1234` | USER，验证名册被拒、只看已发布结果 |
+| 账号                          | 密码        | 用途                               |
+| ----------------------------- | ----------- | ---------------------------------- |
+| `demo_admin`                  | `Admin1234` | ADMIN，验证名册增删、结果发布      |
+| `demo_voter01`–`demo_voter25` | `Voter1234` | USER，验证名册被拒、只看已发布结果 |
 
 | 选举                                          | 状态                  | 用来验收什么                                           |
 | --------------------------------------------- | --------------------- | ------------------------------------------------------ |
@@ -311,41 +311,41 @@ uv run python database/init/02_seed_demo.py
 | Neighborhood Association 2026 (tie)           | CLOSED 已发布（5:5）  | 平票文案与 `Tied for first`，不宣布赢家                |
 | Archive Committee 2026 (no votes)             | CLOSED 已发布（0 票） | 「No votes cast」，无赢家                              |
 
-脚本可重复执行：每次先删掉标题以 `[DEMO]` 开头的旧选举再重建，账号只更新密码散列、不删除。`APP_ENV=production` 时直接拒绝运行。
+首次运行会在同一事务记录初始化标记。重复运行保留账号、选举和之后的操作结果。如需重做初始验收场景，请另外准备一个空演示库。
 
 ### 7.4 手工验收路径
 
 按 7.3 打印出来的选举 ID 替换下文的 `:id`。
 
 1. 未登录直接访问 `/elections/:id/voters` → 应跳 `/login`；登录后回到 `/elections/:id/voters`。
-2. 用 `voter01` 访问 `/elections/:id/voters` → 应跳 `/forbidden`。
-3. ADMIN 打开 draft 那场的名册页 → 下拉能选到 `voter04`，ID 自动填入；加、删都有反馈；移除有确认框；翻页正常；删掉某页最后一条 → 自动回到上一个有效页。
+2. 用 `demo_voter01` 访问 `/elections/:id/voters` → 应跳 `/forbidden`。
+3. ADMIN 打开 draft 那场的名册页 → 下拉能选到 `demo_voter04` 对应的账号，ID 自动填入；加、删都有反馈；移除有确认框；翻页正常；删掉某页最后一条 → 自动回到上一个有效页。
 4. 打开 draft 和 open 两场的结果页 → 都显示「Voting has not closed」，没有任何票数。
-5. 打开「closed, not published」那场 → 未发布预览（含 0 票候选人），有 Publish 按钮，没有 Print。
+5. ADMIN 打开「closed, not published」那场 → 可预览票数和发布。用 `demo_voter01` 打开同一场 → 显示「Results are not published」。
 6. 点发布 → 确认框 → 发布成功后按钮变 Print results，显示发布时间。
-7. 用 `voter01` 打开同一场 → 只看到已发布结果，没有发布控件；打开未发布那场 → 显示「Results are not published」。
-8. 打开 tie 那场 → 显示「Two-way tie」，两行都标 `Tied for first`，没有 Elected 标记。
-9. 打开 0 票那场 → 显示「No votes cast」，总票数 0。
+7. 用 `demo_voter01` 打开刚发布的选举 → 可查看结果，没有发布控件。
+8. 打开已发布的 tie 场景 → API 返回 `winner_candidate_id=null`，页面显示「Two-way tie」，两行都标 `Tied for first`。
+9. 打开已发布的 0 票场景 → API 返回 `winner_candidate_id=null`，页面显示「No votes cast」，总票数 0。
 
 ---
 
 ## 8. 验证记录（2026-12-01 本机实跑）
 
-| 检查项       | 命令                                          | 结果                                                                               |
-| ------------ | --------------------------------------------- | ---------------------------------------------------------------------------------- |
-| 单元测试     | `npx vitest run`                              | **173 passed / 14 files**                                                          |
-| 类型检查     | `npm run typecheck`                           | 通过，无输出                                                                       |
-| Lint         | `npm run lint`                                | 0 warnings / 0 errors（65 文件，116 规则）                                         |
-| 格式检查     | `npm run format:check`                        | 全部文件符合 Prettier 风格                                                         |
-| 生产构建     | `npm run build`                               | 通过，`ElectionResultsPage` 10.12 kB、`VoterRollPage` 7.08 kB、`LoginPage` 2.26 kB |
-| 种子脚本     | `uv run python database/init/02_seed_demo.py` | 未在 MySQL 上执行（缺库密码）；已用 SQLite 冒烟脚本验证建数据、计票、匿名、幂等    |
-| 种子静态检查 | `ruff check` / `ruff format --check`          | 全部通过                                                                           |
+| 检查项       | 命令                                 | 结果                                                                               |
+| ------------ | ------------------------------------ | ---------------------------------------------------------------------------------- |
+| 单元测试     | `npx vitest run`                     | **173 passed / 14 files**                                                          |
+| 类型检查     | `npm run typecheck`                  | 通过，无输出                                                                       |
+| Lint         | `npm run lint`                       | 0 warnings / 0 errors（65 文件，116 规则）                                         |
+| 格式检查     | `npm run format:check`               | 全部文件符合 Prettier 风格                                                         |
+| 生产构建     | `npm run build`                      | 通过，`ElectionResultsPage` 10.12 kB、`VoterRollPage` 7.08 kB、`LoginPage` 2.26 kB |
+| 种子脚本     | SQLite 冒烟脚本                      | 覆盖初始数据、计票、匿名性和重复运行                                               |
+| 种子静态检查 | `ruff check` / `ruff format --check` | 全部通过                                                                           |
 
 C 直接相关的 82 个用例分布：名册 22、结果与发布 25、账号下拉 5、登录 7、登录失败提示 4、发布后焦点 2、鉴权闸门 5、会话 12。另有 `api/client.test.ts` 10 项覆盖 Token 注入与 401 会话过期。
 
-种子脚本的冒烟验证覆盖：26 个账号；6 场选举；每场候选人数量与配置一致；每场按 `ballots → ballot_choices` 重算的票数与设定完全一致；所有 ballot 都是 `is_anonymous=TRUE` 且 `voter_id IS NULL`；参与记录数等于选票数且都引用名册内账号；重复执行后仍是 6 场、票数不变、账号不重复。
+后续评审补充了 `backend/tests/test_demo_seed.py`，通过真实 CLI 入口和开启外键检查的 SQLite 验证目标库保护、存量数据保护、26 个账号、六场选举、匿名性、参与记录、计票及重复运行保留现状。
 
-**没有做**：真实后端端到端联调。前端验证全部基于拦截响应；种子脚本只证明逻辑与约束正确，没有连过真实 MySQL。
+浏览器用例依赖拦截响应。7.4 可用于前端与真实后端联调。
 
 ---
 
@@ -360,16 +360,15 @@ C 直接相关的 82 个用例分布：名册 22、结果与发布 25、账号�
 5. 结果页无轮询，发布状态变化靠手动 Refresh。
 6. 发布不可撤回——没有 unpublish 接口，确认框文案已明确「发布后对所有 ACTIVE 账号可见」。
 7. 已登录再访问 `/login` 显示一张「Signed in」卡片而不是自动跳转，这是刻意保留的中转态，不是遗漏。
-8. 平票时不产生赢家，服务端会返回 `RESULT_NOT_DECIDED`；前端只如实展示「没有宣布赢家」，不做任何自动裁决或重投。
+8. 平票和零票均可正常发布，API 返回 `winner_candidate_id=null`。页面分别显示并列和零票文案。
 9. 下拉里不会屏蔽已经在名册上的人（前端只知道当前页的名单），重复添加由后端返回 `VOTER_ALREADY_EXISTS`。
 
 ### 9.2 后续事项
 
-1. **真实后端联调**：核对 `/auth/me` 恢复、名册分页与 204 删除、结果门禁在真实数据下的表现，以及 `RESULT_NOT_DECIDED` 的实际返回时机。跑完 7.4 的九步即可覆盖。
-2. **把种子脚本接进 README**：后端 README 的初始化段落目前只写了 `00` 和 `01` 两个脚本，需要补一行 `02_seed_demo.py`（本仓库尚未改动后端文档，避免和 B 的改动冲突）。
-3. **CI**：把 `test + typecheck + lint + format:check + build` 串进流水线，避免后续改公共组件时静默回退。
-4. **设计令牌**：结果页样式目前沿用仓库既有变量；等团队确认 `docs/frontend/FRONTEND_CONSTRAINTS.md` 里的 editorial 调色板后需要再对一次。
-5. **名册按姓名搜索**：如果后端愿意加一个 `?q=` 参数，下拉可以升级成搜索框；目前不新增接口契约。
+1. **真实后端联调**：按 7.4 核对 `/auth/me` 会话恢复、名册分页与 204 删除、结果门禁，以及平票与零票的发布和展示。
+2. **CI**：把 `test + typecheck + lint + format:check + build` 串进流水线，避免后续改公共组件时静默回退。
+3. **设计令牌**：结果页样式目前沿用仓库既有变量；等团队确认 `docs/frontend/FRONTEND_CONSTRAINTS.md` 里的 editorial 调色板后需要再对一次。
+4. **名册按姓名搜索**：如果后端愿意加一个 `?q=` 参数，下拉可以升级成搜索框；目前不新增接口契约。
 
 ---
 
