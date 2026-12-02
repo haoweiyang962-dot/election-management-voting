@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import type { Role } from '../api/types'
 import { ErrorState, LoadingState } from '../components/AsyncState'
@@ -26,8 +26,20 @@ function ElectionResultsContent({ id, role }: { id: string; role: Role }) {
   const now = useNow(pageLoadedAt)
   const [confirming, setConfirming] = useState(false)
   const confirmationTrigger = useRef<HTMLButtonElement | null>(null)
+  const printTrigger = useRef<HTMLButtonElement | null>(null)
   const { election, result } = results
   const published = Boolean(result?.results_published_at)
+  // The confirmation restores focus to its trigger, but publishing removes that
+  // trigger from the page, so focus would fall back to the document body and a
+  // keyboard user would lose their place. Hand focus to the action that replaced
+  // it instead. Only an explicit publish sets the intent: a page that simply
+  // loads an already published result must not move focus on its own.
+  const focusPrintAfterPublish = useRef(false)
+  useEffect(() => {
+    if (!focusPrintAfterPublish.current || !published) return
+    focusPrintAfterPublish.current = false
+    printTrigger.current?.focus()
+  }, [published])
   // Only the server-provided winner ID can declare an elected candidate.
   const winner = result?.candidates.find((item) => item.candidate_id === result.winner_candidate_id)
   const leadingVotes =
@@ -198,6 +210,7 @@ function ElectionResultsContent({ id, role }: { id: string; role: Role }) {
                     returnFocus={confirmationTrigger}
                     onCancel={() => setConfirming(false)}
                     onConfirm={() => {
+                      focusPrintAfterPublish.current = true
                       void results.publish().then(() => setConfirming(false))
                     }}
                   />
@@ -301,7 +314,12 @@ function ElectionResultsContent({ id, role }: { id: string; role: Role }) {
             </div>
             {published ? (
               <div className="results-actions" aria-label="Published result actions">
-                <button type="button" className="quiet" onClick={() => window.print()}>
+                <button
+                  type="button"
+                  className="quiet"
+                  ref={printTrigger}
+                  onClick={() => window.print()}
+                >
                   Print results
                 </button>
               </div>
